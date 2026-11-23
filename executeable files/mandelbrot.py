@@ -28,7 +28,7 @@ def mandelbrot(a, b, N):
 
     in_set = np.ones(c.shape, dtype=bool)
 
-    for _ in range(N):
+    for n in range(N):
         z[in_set] = z[in_set] * z[in_set] + c[in_set]
         newly_escaped = (np.abs(z) > 2) & in_set
         in_set[newly_escaped] = False
@@ -40,7 +40,6 @@ def mandelbrot(a, b, N):
 
 
 # This function was partly generated with assistance from an LLM (GitHub Copilot) for GPU acceleration
-
 def mandelbrot_torch(a, b, N, device):
     """"""
     a = torch.as_tensor(a, dtype=torch.float32, device=device)
@@ -59,7 +58,7 @@ def mandelbrot_torch(a, b, N, device):
         escaped = torch.zeros(c.shape, dtype=torch.bool, device=device)
         distances = torch.zeros(c.shape, dtype=torch.float32, device=device)
 
-        for _ in range(N):
+        for n in range(N):
             z = torch.where(escaped, z, z * z + c)
             magnitude_squared = z.real * z.real + z.imag * z.imag
             newly_escaped = (~escaped) & (magnitude_squared > 4)
@@ -73,18 +72,46 @@ def mandelbrot_torch(a, b, N, device):
 
     return values.cpu().numpy()
 
+class training_data:
+    def __init__(self, function = mandelbrot_torch, boolean_only = True):
+        assert isinstance(boolean_only, bool), f'Argument "boolean_only" must be of type bool'
+        self.function = function
+        self.boolean_only = boolean_only
+
+    def calculate(self, 
+                  iterations = 100, 
+                  coordinate_inputs = (np.linspace(-1, 1, 101), np.linspace(-1, 1, 101)),
+                  device = torch.device("cuda" if torch.cuda.is_available() else "cpu")):
+        
+        self.iterations = iterations
+        self.coordinate_inputs = coordinate_inputs
+        self.device = device
+        function = self.function
+
+        xx = coordinate_inputs[0]
+        yy = coordinate_inputs[1]
+
+        self.values = function(a = xx, b = yy, N = iterations, device = self.device)
+
+    @property
+    def values(self):
+        return self.values
+
+
+
+
 if __name__ == "__main__":
 
-    aa = np.linspace(-1.5, 0.5, 1001)
-    bb = np.linspace(-1.0, 1.0, 1001)
-    N = 500
+    aa = np.linspace(-1.5, 0.5, 2001)
+    bb = np.linspace(-1.0, 1.0, 2001)
+    N = 100
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Computing on {device}")
 
     start = time.time()
 
-    value = mandelbrot_torch(aa, bb, N, device)
+    values = mandelbrot_torch(aa, bb, N, device)
 
     print(f"Computation time: {time.time() - start:.2f} seconds")
 
@@ -93,14 +120,14 @@ if __name__ == "__main__":
     cmap = plt.colormaps["twilight"].copy()
     cmap.set_under("black")
 
-    plt.figure(figsize=(15, 15))
+    plt.figure(figsize=(15, 10))
 
     plt.imshow(
-        value,
+        values,
         cmap=cmap,
         norm=mcolors.Normalize(
-            vmin=1.0e-10,
-            vmax=value.max()
+            vmin=1.0e-6,
+            vmax=values.max()
         ),
         interpolation="nearest",
         origin="lower",
