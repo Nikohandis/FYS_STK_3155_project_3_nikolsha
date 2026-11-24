@@ -8,12 +8,6 @@ print(torch.__version__, torch.version.cuda)
 print(torch.cuda.is_available())
 print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CUDA unavailable")
 
-import torch.nn as nn
-import torch.nn.functional as F
-import torch.optim as optim
-from torch.utils.data import DataLoader
-from torchvision import datasets, transforms
-
 import numpy as np
 
 import matplotlib.pyplot as plt
@@ -40,11 +34,14 @@ def mandelbrot(a, b, N):
 
 
 # This function was partly generated with assistance from an LLM (GitHub Copilot) for GPU acceleration
-def mandelbrot_torch(a, b, N, device):
-    """"""
+def mandelbrot_torch(a, b, N, device, boolean_only=True):
+    """Return a boolean mask, or the final complex z values."""
     a = torch.as_tensor(a, dtype=torch.float32, device=device)
     b = torch.as_tensor(b, dtype=torch.float32, device=device)
-    values = torch.empty((b.numel(), a.numel()), dtype=torch.float32, device=device)
+    if boolean_only:
+        values = torch.empty((b.numel(), a.numel()), dtype=torch.bool, device=device)
+    else:
+        values = torch.empty((b.numel(), a.numel()), dtype=torch.complex64, device=device)
 
     rows_in_chunk = 512  # Process 512 rows at a time to manage memory usage
 
@@ -56,27 +53,29 @@ def mandelbrot_torch(a, b, N, device):
         )
         z = torch.zeros_like(c)
         escaped = torch.zeros(c.shape, dtype=torch.bool, device=device)
-        distances = torch.zeros(c.shape, dtype=torch.float32, device=device)
 
         for n in range(N):
             z = torch.where(escaped, z, z * z + c)
             magnitude_squared = z.real * z.real + z.imag * z.imag
             newly_escaped = (~escaped) & (magnitude_squared > 4)
-            distances[newly_escaped] = torch.sqrt(magnitude_squared[newly_escaped]) - 2
             escaped |= newly_escaped
 
             if escaped.all().item():
                 break
 
-        values[row_start:row_start + b_chunk.numel()] = distances
+        if boolean_only:
+            values[row_start:row_start + b_chunk.numel()] = ~escaped
+        else:
+            values[row_start:row_start + b_chunk.numel()] = z
 
     return values.cpu().numpy()
 
-class training_data:
-    def __init__(self, function = mandelbrot_torch, boolean_only = True):
-        assert isinstance(boolean_only, bool), f'Argument "boolean_only" must be of type bool'
+class dataset:
+    def __init__(self, function=mandelbrot_torch, boolean_only=True):
         self.function = function
         self.boolean_only = boolean_only
+        self._values = None
+        self._coordinates = None
 
     def calculate(self, 
                   iterations = 100, 
@@ -91,14 +90,27 @@ class training_data:
         xx = coordinate_inputs[0]
         yy = coordinate_inputs[1]
 
-        self.values = function(a = xx, b = yy, N = iterations, device = self.device)
+        values = function(
+            a=xx,
+            b=yy,
+            N=iterations,
+            device=self.device,
+            boolean_only=self.boolean_only,
+        )
+
+        real_values, imaginary_values = np.meshgrid(xx, yy)
+        self._coordinates = np.column_stack(
+            (real_values.ravel(), imaginary_values.ravel())
+        )
+        self._values = values.ravel()
 
     @property
     def values(self):
-        return self.values
+        return self._values
 
-
-
+    @property
+    def coordinates(self):
+        return self._coordinates
 
 if __name__ == "__main__":
 
@@ -116,25 +128,15 @@ if __name__ == "__main__":
     print(f"Computation time: {time.time() - start:.2f} seconds")
 
 
-    # Viridis colormap with black for values <= 2
-    cmap = plt.colormaps["twilight"].copy()
-    cmap.set_under("black")
-
     plt.figure(figsize=(15, 10))
-
     plt.imshow(
         values,
-        cmap=cmap,
-        norm=mcolors.Normalize(
-            vmin=1.0e-6,
-            vmax=values.max()
-        ),
+        cmap="gray",
         interpolation="nearest",
         origin="lower",
         extent=[aa.min(), aa.max(), bb.min(), bb.max()],
     )
-
-    plt.colorbar(label="Distance beyond |z| = 2")
+    plt.colorbar(label="In Mandelbrot set")
 
     plt.xlabel("Real axis")
     plt.ylabel("Imaginary axis")
