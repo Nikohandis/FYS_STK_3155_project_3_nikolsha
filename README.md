@@ -1,7 +1,7 @@
 # FYS_STK_3155_project_3_nikolsha
 
 # !!! IMPORTANT !!!
-# THE DEADLINE for this project has been extended to Desember 18.
+## THE DEADLINE for this project has been extended to Desember 18.
 
 # TORCH and CUDA implementation used in project:
 For torch with CUDA implementation for GPU compute, 
@@ -13,9 +13,16 @@ https://developer.nvidia.com/cuda-downloads?target_os=Windows&target_arch=x86_64
 
 Choose a CUDA-enabled build only if using a compatible NVIDIA GPU; a CUDA toolkit is not needed for CPU-only use.
 
-## Python dependencies
+## GPU/CPU used in project: 
+Graphical Processing Unit: NVIDIA RTX 5070ti (16 GB VRAM) - training and visualization, as well as calculating training data
+takes considerably longer using CPU only. GPU utilization is very much reccomended to reproduce results in reasonable
+time.
 
-Dependencies:
+Processor: Intel(R) Core(TM) Ultra 7 265KF, 3900 Mhz, 20 Core(s), 20 Logical Processor(s)
+
+# Python dependencies
+
+## Dependencies:
 
 - PyTorch (`torch`)
 - NumPy (`numpy`)
@@ -29,9 +36,10 @@ Install the non-PyTorch dependencies with:
 ```bash
 python -m pip install numpy matplotlib scikit-learn
 ```
-## LLM use declaration
 
-Complete this declaration for the project:
+# LLM use declaration
+
+## Complete this declaration for the project:
 
 - **LLM or tool used:** [Name, provider, and version]
 - **Purpose and files/tasks assisted:** [Describe the assistance and affected files]
