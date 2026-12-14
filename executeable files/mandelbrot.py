@@ -4,9 +4,6 @@ from pathlib import Path
 import time
 
 import torch
-print(torch.__version__, torch.version.cuda)
-print(torch.cuda.is_available())
-print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CUDA unavailable")
 
 import numpy as np
 
@@ -29,52 +26,64 @@ def mandelbrot(a, b, N):
 
         if not in_set.any():
             break
+    
 
     return in_set
 
 
 # This function was partly generated with assistance from an LLM (GitHub Copilot) for GPU acceleration
-def mandelbrot_torch(a, b, N, device, boolean_only=True):
-    """Return a boolean mask, or the final complex z values."""
+def mandelbrot_torch(a, b, N, device):
+    """Return complex values, an in-set mask, and escape times."""
     a = torch.as_tensor(a, dtype=torch.float32, device=device)
     b = torch.as_tensor(b, dtype=torch.float32, device=device)
-    if boolean_only:
-        values = torch.empty((b.numel(), a.numel()), dtype=torch.bool, device=device)
-    else:
-        values = torch.empty((b.numel(), a.numel()), dtype=torch.complex64, device=device)
+    shape = (b.numel(), a.numel())
+    values = torch.empty(shape, dtype=torch.complex64, device=device)
+    in_set = torch.empty(shape, dtype=torch.bool, device=device)
+    escape_times = torch.empty(shape, dtype=torch.int32, device=device)
 
     rows_in_chunk = 512  # Process 512 rows at a time to manage memory usage
 
     for row_start in range(0, b.numel(), rows_in_chunk):
         b_chunk = b[row_start:row_start + rows_in_chunk]
-        c = torch.complex(
-            a.unsqueeze(0).expand(b_chunk.numel(), -1),
-            b_chunk.unsqueeze(1).expand(-1, a.numel()),
-        )
+        real, imaginary = torch.meshgrid(a, b_chunk, indexing="xy")
+        c = torch.complex(real, imaginary)
         z = torch.zeros_like(c)
-        escaped = torch.zeros(c.shape, dtype=torch.bool, device=device)
+        escaped = torch.zeros_like(c, dtype=torch.bool)
+        chunk_escape_times = torch.full(
+            c.shape,
+            N,
+            dtype=torch.int32,
+            device=device,
+        )
 
         for n in range(N):
-            z = torch.where(escaped, z, z * z + c)
-            magnitude_squared = z.real * z.real + z.imag * z.imag
-            newly_escaped = (~escaped) & (magnitude_squared > 4)
+            z = torch.where(escaped, z, z.square() + c)
+            newly_escaped = (~escaped) & (
+                z.real.square() + z.imag.square() > 4
+            )
+            chunk_escape_times[newly_escaped] = n + 1
             escaped |= newly_escaped
 
             if escaped.all().item():
                 break
 
-        if boolean_only:
-            values[row_start:row_start + b_chunk.numel()] = ~escaped
-        else:
-            values[row_start:row_start + b_chunk.numel()] = z
+        row_end = row_start + b_chunk.numel()
+        values[row_start:row_end] = z
+        in_set[row_start:row_end] = ~escaped
+        escape_times[row_start:row_end] = chunk_escape_times
 
-    return values.cpu().numpy()
+    return (
+        values.cpu().numpy(),
+        in_set.cpu().numpy(),
+        escape_times.cpu().numpy(),
+    )
 
 class dataset:
-    def __init__(self, function=mandelbrot_torch, boolean_only=True):
+    def __init__(self, function=mandelbrot_torch):
         self.function = function
-        self.boolean_only = boolean_only
         self._values = None
+        self._in_set = None
+        self._escape_times = None
         self._coordinates = None
 
     def calculate(self, 
@@ -90,12 +99,11 @@ class dataset:
         xx = coordinate_inputs[0]
         yy = coordinate_inputs[1]
 
-        values = function(
+        values, in_set, escape_times = function(
             a=xx,
             b=yy,
             N=iterations,
             device=self.device,
-            boolean_only=self.boolean_only,
         )
 
         real_values, imaginary_values = np.meshgrid(xx, yy)
@@ -103,10 +111,20 @@ class dataset:
             (real_values.ravel(), imaginary_values.ravel())
         )
         self._values = values.ravel()
+        self._in_set = in_set.ravel()
+        self._escape_times = escape_times.ravel()
 
     @property
     def values(self):
         return self._values
+
+    @property
+    def in_set(self):
+        return self._in_set
+
+    @property
+    def escape_times(self):
+        return self._escape_times
 
     @property
     def coordinates(self):
@@ -114,8 +132,8 @@ class dataset:
 
 if __name__ == "__main__":
 
-    aa = np.linspace(-1.5, 0.5, 2001)
-    bb = np.linspace(-1.0, 1.0, 2001)
+    aa = np.linspace(-1.5, 0.5, 3001)
+    bb = np.linspace(-1.0, 1.0, 3001)
     N = 100
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -123,23 +141,27 @@ if __name__ == "__main__":
 
     start = time.time()
 
-    values = mandelbrot_torch(aa, bb, N, device)
+    values, in_set, escape_times = mandelbrot_torch(aa, bb, N, device)
+    plotted_escape_times = np.ma.masked_where(in_set, escape_times)
 
     print(f"Computation time: {time.time() - start:.2f} seconds")
 
-
+    color_map = plt.colormaps["viridis"].copy()
+    color_map.set_bad("black")
     plt.figure(figsize=(15, 10))
     plt.imshow(
-        values,
-        cmap="gray",
+        plotted_escape_times,
+        cmap=color_map,
         interpolation="nearest",
         origin="lower",
         extent=[aa.min(), aa.max(), bb.min(), bb.max()],
+        vmin=1,
+        vmax=N,
     )
-    plt.colorbar(label="In Mandelbrot set")
+    plt.colorbar(label="Escape time (iterations)")
 
     plt.xlabel("Real axis")
     plt.ylabel("Imaginary axis")
-    plt.title("Mandelbrot Set")
+    plt.title("Mandelbrot escape time")
 
     plt.show()
