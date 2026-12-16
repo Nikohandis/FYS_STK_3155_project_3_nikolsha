@@ -146,17 +146,16 @@ if __name__ == "__main__":
 
     print(f"Computation time: {time.time() - start:.2f} seconds")
 
-    color_map = plt.colormaps["viridis"].copy()
+    color_map = plt.colormaps["gnuplot2"].copy()
     color_map.set_bad("black")
-    plt.figure(figsize=(15, 10))
+    plt.figure(figsize=(12, 12))
     plt.imshow(
         plotted_escape_times,
         cmap=color_map,
         interpolation="nearest",
         origin="lower",
         extent=[aa.min(), aa.max(), bb.min(), bb.max()],
-        vmin=1,
-        vmax=N,
+        norm=mcolors.LogNorm(vmin=1, vmax=N),
     )
     plt.colorbar(label="Escape time (iterations)")
 

@@ -20,6 +20,17 @@ time.
 
 Processor: Intel(R) Core(TM) Ultra 7 265KF, 3900 Mhz, 20 Core(s), 20 Logical Processor(s)
 
+!NOTE! - important to be able to run on different machines.
+In many of the files, variables named "batch_size" (training update mini-batch size),
+and "inference_batch_size" (chunked prediction generation) can impact the amount
+of VRAM used and peak GPU utilization when training and generating predictions.
+One might therefore need to lower these values if the system doesn't have
+the capabilities of the one used in the rapport. However, this can affect results
+when changing batch_size, as the model might then update it's weights more
+often during training, causing a different path trough the loss-function
+landscape.
+
+
 # Python dependencies
 
 ## Dependencies:
@@ -38,6 +49,9 @@ python -m pip install numpy matplotlib scikit-learn
 ```
 
 # LLM use declaration
+
+## How to run the code for the results in the project rapport
+
 
 ## Complete this declaration for the project:
 

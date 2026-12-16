@@ -50,6 +50,7 @@ def main():
 
     # Train and evaluate the model.
     model = train_NN(
+
         x_train,
         y_train,
         hidden_sizes=(256, 256, 256, 256, 256, 256, 256, 256, 256, 256),
