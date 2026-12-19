@@ -1,9 +1,5 @@
 # FYS_STK_3155_project_3_nikolsha
 
-# !!! IMPORTANT !!!
-## THE DEADLINE for this project has been extended to December 18.
-
-
 # TORCH and CUDA implementation used in project:
 For torch with CUDA implementation for GPU compute, 
 go to https://pytorch.org/get-started/locally/ and
