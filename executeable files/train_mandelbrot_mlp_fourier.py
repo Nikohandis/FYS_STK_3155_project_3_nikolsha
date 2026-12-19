@@ -8,7 +8,7 @@ from train_mandelbrot_common import (
     prepare_data,
     prepare_uniform_test_data,
     prepare_uniform_data,
-    train_NN,
+    train_nn,
 )
 
 
@@ -53,7 +53,6 @@ def main():
     # Generate the training and test sets.
     if uniform_data:
         x_train, y_train = prepare_uniform_data(
-            seed=seed,
             iterations=iterations,
             grid_size=grid_size,
             device=device,
@@ -63,6 +62,7 @@ def main():
             iterations=iterations,
             training_point_count=x_train.shape[0],
             test_fraction=test_fraction,
+            device=device,
         )
     else:
         x_train, x_test, y_train, y_test = prepare_data(
@@ -85,7 +85,7 @@ def main():
         )
 
     # Train and evaluate the model.
-    model = train_NN(
+    model = train_nn(
 
         x_train_fourier,
         y_train,
@@ -97,7 +97,6 @@ def main():
         learning_rate=0.0015,
         loss_function=nn.MSELoss,
         optimizer_class=torch.optim.Adam,
-        test_epoch=True,
         xtest=x_test_fourier,
         ytest=y_test,
     )

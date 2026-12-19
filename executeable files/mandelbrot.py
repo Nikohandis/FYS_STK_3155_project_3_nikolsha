@@ -1,6 +1,3 @@
-import os
-import sys
-from pathlib import Path
 import time
 
 import torch
@@ -10,8 +7,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 
-#original self-made function for mandelbrot set
-def mandelbrot(a, b, N):
+def mandelbrot(a, b, iterations):
+    """Return a mask for points that remain in the Mandelbrot set."""
     a = np.asarray(a, dtype=np.float32)
     b = np.asarray(b, dtype=np.float32)
     c = np.asarray(a[np.newaxis, :] + 1j * b[:, np.newaxis], dtype=np.complex64)
@@ -19,20 +16,19 @@ def mandelbrot(a, b, N):
 
     in_set = np.ones(c.shape, dtype=bool)
 
-    for n in range(N):
+    for _ in range(iterations):
         z[in_set] = z[in_set] * z[in_set] + c[in_set]
         newly_escaped = (np.abs(z) > 2) & in_set
         in_set[newly_escaped] = False
 
         if not in_set.any():
             break
-    
 
     return in_set
 
 
 # This function was partly generated with assistance from an LLM (GitHub Copilot) for GPU acceleration
-def mandelbrot_torch(a, b, N, device):
+def mandelbrot_torch(a, b, iterations, device):
     """Return complex values, an in-set mask, and escape times."""
     a = torch.as_tensor(a, dtype=torch.float32, device=device)
     b = torch.as_tensor(b, dtype=torch.float32, device=device)
@@ -51,12 +47,12 @@ def mandelbrot_torch(a, b, N, device):
         escaped = torch.zeros_like(c, dtype=torch.bool)
         chunk_escape_times = torch.full(
             c.shape,
-            N,
+            iterations,
             dtype=torch.int32,
             device=device,
         )
 
-        for n in range(N):
+        for n in range(iterations):
             z = torch.where(escaped, z, z.square() + c)
             newly_escaped = (~escaped) & (
                 z.real.square() + z.imag.square() > 4
@@ -72,13 +68,9 @@ def mandelbrot_torch(a, b, N, device):
         in_set[row_start:row_end] = ~escaped
         escape_times[row_start:row_end] = chunk_escape_times
 
-    return (
-        values.cpu().numpy(),
-        in_set.cpu().numpy(),
-        escape_times.cpu().numpy(),
-    )
+    return values, in_set, escape_times
 
-class dataset:
+class MandelbrotDataset:
     def __init__(self, function=mandelbrot_torch):
         self.function = function
         self._values = None
@@ -86,33 +78,46 @@ class dataset:
         self._escape_times = None
         self._coordinates = None
 
-    def calculate(self, 
-                  iterations = 100, 
-                  coordinate_inputs = (np.linspace(-1, 1, 101), np.linspace(-1, 1, 101)),
-                  device = torch.device("cuda" if torch.cuda.is_available() else "cpu")):
-        
+    def calculate(
+        self,
+        iterations=100,
+        coordinate_inputs=None,
+        device=None,
+    ):
         self.iterations = iterations
-        self.coordinate_inputs = coordinate_inputs
+        if device is None:
+            device = torch.device(
+                "cuda" if torch.cuda.is_available() else "cpu"
+            )
         self.device = device
-        function = self.function
 
-        xx = coordinate_inputs[0]
-        yy = coordinate_inputs[1]
+        if coordinate_inputs is None:
+            coordinate_inputs = (
+                torch.linspace(-1, 1, 101, device=self.device),
+                torch.linspace(-1, 1, 101, device=self.device),
+            )
+        self.coordinate_inputs = coordinate_inputs
+        real_axis, imaginary_axis = coordinate_inputs
 
-        values, in_set, escape_times = function(
-            a=xx,
-            b=yy,
-            N=iterations,
+        values, in_set, escape_times = self.function(
+            a=real_axis,
+            b=imaginary_axis,
+            iterations=iterations,
             device=self.device,
         )
 
-        real_values, imaginary_values = np.meshgrid(xx, yy)
-        self._coordinates = np.column_stack(
-            (real_values.ravel(), imaginary_values.ravel())
+        real_values, imaginary_values = torch.meshgrid(
+            real_axis,
+            imaginary_axis,
+            indexing="xy",
         )
-        self._values = values.ravel()
-        self._in_set = in_set.ravel()
-        self._escape_times = escape_times.ravel()
+        self._coordinates = torch.stack(
+            (real_values.reshape(-1), imaginary_values.reshape(-1)),
+            dim=1,
+        )
+        self._values = values.reshape(-1)
+        self._in_set = in_set.reshape(-1)
+        self._escape_times = escape_times.reshape(-1)
 
     @property
     def values(self):
@@ -131,31 +136,40 @@ class dataset:
         return self._coordinates
 
 if __name__ == "__main__":
-
-    aa = np.linspace(-1.5, 0.5, 3001)
-    bb = np.linspace(-1.0, 1.0, 3001)
-    N = 100
-
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    aa = torch.linspace(-1.5, 0.5, 3001, device=device)
+    bb = torch.linspace(-1.0, 1.0, 3001, device=device)
+    iterations = 100
     print(f"Computing on {device}")
 
     start = time.time()
 
-    values, in_set, escape_times = mandelbrot_torch(aa, bb, N, device)
-    plotted_escape_times = np.ma.masked_where(in_set, escape_times)
+    values, in_set, escape_times = mandelbrot_torch(
+        aa,
+        bb,
+        iterations,
+        device,
+    )
+    plotted_escape_times = np.ma.masked_where(
+        in_set.cpu().numpy(),
+        escape_times.cpu().numpy(),
+    )
+    aa_plot = aa.cpu().numpy()
+    bb_plot = bb.cpu().numpy()
 
     print(f"Computation time: {time.time() - start:.2f} seconds")
 
-    color_map = plt.colormaps["gnuplot2"].copy()
+    color_map = plt.colormaps["plasma"].copy()
     color_map.set_bad("black")
-    plt.figure(figsize=(12, 12))
+    plt.figure(figsize=(10, 10))
     plt.imshow(
         plotted_escape_times,
         cmap=color_map,
         interpolation="nearest",
         origin="lower",
-        extent=[aa.min(), aa.max(), bb.min(), bb.max()],
-        norm=mcolors.LogNorm(vmin=1, vmax=N),
+        extent=[aa_plot.min(), aa_plot.max(), bb_plot.min(), bb_plot.max()],
+        norm=mcolors.LogNorm(vmin=1, vmax=iterations),
     )
     plt.colorbar(label="Escape time (iterations)")
 

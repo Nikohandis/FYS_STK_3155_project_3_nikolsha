@@ -10,29 +10,13 @@ from train_mandelbrot_common import (
 )
 
 
-class ConvResidualBlock(nn.Module):
-    """Convolutional residual block that preserves spatial resolution."""
-
-    def __init__(self, channels):
-        """Initialize two 3-by-3 convolutions and an SiLU activation."""
-        super().__init__()
-        self.layers = nn.Sequential(
-            nn.Conv2d(channels, channels, kernel_size=3, padding=1),
-            nn.SiLU(),
-            nn.Conv2d(channels, channels, kernel_size=3, padding=1),
-        )
-        self.activation = nn.SiLU()
-
-    def forward(self, features):
-        """Add the block's convolutional features to the original features."""
-        return self.activation(features + self.layers(features))
-
-
-class MandelbrotCNN(nn.Module):
+class MandelbrotCNN(nn.Module): #setup for CNN architecture
     """Convolutional patch encoder with an MLP prediction head."""
 
     def __init__(self):
         """Initialize three convolutional layers and an MLP prediction head."""
+
+        #convolutional layers
         super().__init__()
         self.convolutional_layers = nn.Sequential(
             nn.Conv2d(2, 16, kernel_size=3, padding=1),
@@ -42,6 +26,7 @@ class MandelbrotCNN(nn.Module):
             nn.Conv2d(32, 64, kernel_size=1),
             nn.SiLU(),
         )
+        # connected feed-forward layer
         self.output_mlp = nn.Sequential(
             nn.Linear(64, 256),
             nn.SiLU(),
@@ -60,7 +45,7 @@ class MandelbrotCNN(nn.Module):
         return self.output_mlp(center_features)
 
 
-def train_CNN(
+def train_cnn(
     features,
     labels,
     loss_function=nn.MSELoss,
@@ -70,13 +55,13 @@ def train_CNN(
     learning_rate=0.005,
     device=None,
     grid_size=128,
-    test_epoch=False,
     xtest=None,
     ytest=None,
 ):
     """Train the CNN to predict escape time and membership from coordinate patches."""
     features = torch.as_tensor(features, dtype=torch.float32)
     labels = torch.as_tensor(labels, dtype=torch.float32)
+    #if tests in case of faulty setup
     if labels.ndim == 1:
         labels = labels.reshape(-1, 1)
 
@@ -88,7 +73,7 @@ def train_CNN(
         raise ValueError("labels must contain escape time and in-set status")
     if features.shape[0] != labels.shape[0]:
         raise ValueError("features and labels must have the same number of rows")
-    if test_epoch and (xtest is not None or ytest is not None):
+    if xtest is not None or ytest is not None:
         if xtest is None or ytest is None:
             raise ValueError("xtest and ytest must be provided together")
         xtest = torch.as_tensor(xtest, dtype=torch.float32, device=device)
@@ -112,7 +97,7 @@ def train_CNN(
 
     features = features.to(device=device)
     labels = labels.to(device=device)
-
+    #initialization and GPU implementation
     model = MandelbrotCNN().to(device)
     loss_function_instance = loss_function()
     membership_loss = nn.BCEWithLogitsLoss()
@@ -149,7 +134,7 @@ def train_CNN(
         completed_bar = int(progress_width * completed_epochs / epochs)
         progress_bar = "#" * completed_bar + "-" * (progress_width - completed_bar)
         metrics_text = ""
-        if test_epoch and xtest is not None and ytest is not None:
+        if xtest is not None and ytest is not None:
             model.eval()
             test_predictions = predict_coordinates(
                 model,
@@ -219,7 +204,6 @@ def main():
 
     # Generate the training and test sets.
     x_train, y_train = prepare_uniform_data(
-        seed=seed,
         iterations=iterations,
         grid_size=grid_size,
         device=device,
@@ -229,10 +213,11 @@ def main():
         iterations=iterations,
         training_point_count=x_train.shape[0],
         test_fraction=test_fraction,
+        device=device,
     )
 
     # Train and evaluate the model.
-    model = train_CNN(
+    model = train_cnn(
         x_train,
         y_train,
         batch_size=4096,
@@ -242,7 +227,6 @@ def main():
         loss_function=nn.MSELoss,
         optimizer_class=torch.optim.Adam,
         grid_size=grid_size,
-        test_epoch=True,
         xtest=x_test,
         ytest=y_test,
     )
@@ -261,11 +245,7 @@ def main():
     )
 
     # Compare predicted and actual escape-time plots.
-    # NOTE!
-    # Predict function needs to be different since
-    # CNN takes uniformly sampled image as input,
-    # while the MLP only takes single real/imaginary
-    # values as input and predicts without context
+    # The CNN predictor supplies coordinate patches instead of plain coordinates.
     plot_model_output(
         model,
         iterations,
